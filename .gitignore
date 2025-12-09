@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.vscode/
+.env
+.env.*
+**/.env
+**/.env.*
+.DS_Store
+pnpm-lock.yaml
+coverage/
+.aws-sam/
+*.tsbuildinfo
+**/*.tsbuildinfo
