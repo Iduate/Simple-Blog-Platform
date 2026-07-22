@@ -5,8 +5,10 @@ import { HttpError } from '../src/http/errors.js';
 
 const userRepoMocks = vi.hoisted(() => ({
   findUserByEmail: vi.fn(),
+  findUserById: vi.fn(),
   createUser: vi.fn(),
-  listAuthorProfiles: vi.fn()
+  listAuthorProfiles: vi.fn(),
+  updateUserKyc: vi.fn()
 }));
 
 const passwordMocks = vi.hoisted(() => ({
@@ -16,18 +18,30 @@ const passwordMocks = vi.hoisted(() => ({
 
 const mockCreateToken = vi.hoisted(() => vi.fn());
 
+const deepidvMocks = vi.hoisted(() => ({
+  createKycSession: vi.fn(),
+  verifyWebhookSignature: vi.fn(),
+  handleKycWebhook: vi.fn()
+}));
+
 vi.mock('../src/repositories/userRepository.js', () => userRepoMocks);
 vi.mock('../src/utils/password.js', () => passwordMocks);
 vi.mock('../src/utils/jwt.js', () => ({
   createToken: mockCreateToken
 }));
+vi.mock('../src/services/deepidvService.js', () => deepidvMocks);
 
-const { findUserByEmail: mockFindUserByEmail, createUser: mockCreateUser } = userRepoMocks;
+const { findUserByEmail: mockFindUserByEmail, createUser: mockCreateUser, updateUserKyc: mockUpdateUserKyc } = userRepoMocks;
 const { hashPassword: mockHashPassword, verifyPassword: mockVerifyPassword } = passwordMocks;
+const { createKycSession: mockCreateKycSession } = deepidvMocks;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  process.env.MONGODB_URI = 'mongodb://localhost:27017';
+  process.env.DATABASE_NAME = 'test-db';
+  process.env.JWT_SECRET = 'test_jwt_secret_must_be_long_enough_12345';
   mockCreateToken.mockReturnValue({ token: 'token', expiresIn: '1d' });
+  mockCreateKycSession.mockResolvedValue({ id: 'test_session_id', session_url: 'https://app.deepidv.com/test_session_id' });
 });
 
 describe('registerUser', () => {
@@ -52,11 +66,18 @@ describe('registerUser', () => {
 
     expect(mockHashPassword).toHaveBeenCalledWith('supersecret');
     expect(mockCreateUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'reader@example.com', passwordHash: 'hashed' })
+      expect.objectContaining({ email: 'reader@example.com', passwordHash: 'hashed', kycStatus: 'NOT_STARTED' })
     );
+    expect(mockCreateKycSession).toHaveBeenCalledWith('6566f1b19f7b4b3dd8e62b11', 'reader@example.com', 'Reader');
+    expect(mockUpdateUserKyc).toHaveBeenCalledWith('6566f1b19f7b4b3dd8e62b11', {
+      kycStatus: 'PENDING',
+      kycSessionId: 'test_session_id',
+      kycUrl: 'https://app.deepidv.com/test_session_id'
+    });
     expect(result.token).toBe('token');
     expect(result.profile.email).toBe('reader@example.com');
     expect(result.profile.role).toBe('READER');
+    expect(result.profile.kycStatus).toBe('PENDING');
   });
 
   it('rejects duplicate emails', async () => {
