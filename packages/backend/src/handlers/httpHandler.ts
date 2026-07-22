@@ -2,7 +2,13 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from '
 
 import { HttpError } from '../http/errors.js';
 import { notFound, serverError } from '../http/httpResponses.js';
-import { listAuthorsHandler, loginHandler, registerHandler } from './authHandlers.js';
+import {
+  initiateKycSessionHandler,
+  kycWebhookHandler,
+  listAuthorsHandler,
+  loginHandler,
+  registerHandler
+} from './authHandlers.js';
 import {
   createPostHandler,
   deletePostHandler,
@@ -44,6 +50,8 @@ const routes: RouteDefinition[] = [
   compileRoute('POST', '/auth/register', registerHandler),
   compileRoute('POST', '/auth/login', loginHandler),
   compileRoute('GET', '/authors', listAuthorsHandler),
+  compileRoute('POST', '/webhooks/deepidv', kycWebhookHandler),
+  compileRoute('POST', '/auth/kyc/session', initiateKycSessionHandler),
   compileRoute('GET', '/posts', listPublicPostsHandler),
   compileRoute('GET', '/posts/:id', getPostHandler),
   compileRoute('POST', '/author/posts', createPostHandler),

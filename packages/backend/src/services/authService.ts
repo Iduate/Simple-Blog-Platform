@@ -2,9 +2,16 @@ import { z } from 'zod';
 
 import { HttpError } from '../http/errors.js';
 import type { PublicUserProfile, UserDocument, UserRole } from '../models/user.js';
-import { createUser, findUserByEmail, listAuthorProfiles } from '../repositories/userRepository.js';
+import {
+  createUser,
+  findUserByEmail,
+  findUserById,
+  listAuthorProfiles,
+  updateUserKyc
+} from '../repositories/userRepository.js';
 import { createToken } from '../utils/jwt.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
+import { createKycSession } from './deepidvService.js';
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -29,7 +36,10 @@ const toProfile = (user: UserDocument): PublicUserProfile => ({
   email: user.email,
   displayName: user.displayName,
   role: user.role,
-  createdAt: user.createdAt.toISOString()
+  createdAt: user.createdAt.toISOString(),
+  kycStatus: user.kycStatus ?? 'NOT_STARTED',
+  kycSessionId: user.kycSessionId,
+  kycUrl: user.kycUrl
 });
 
 export const registerUser = async (payload: unknown): Promise<AuthResult> => {
@@ -46,10 +56,30 @@ export const registerUser = async (payload: unknown): Promise<AuthResult> => {
     passwordHash,
     role: data.role as UserRole,
     displayName: data.displayName,
-    createdAt: now
+    createdAt: now,
+    kycStatus: 'NOT_STARTED'
   };
 
-  const createdUser = await createUser(user);
+  let createdUser = await createUser(user);
+
+  try {
+    const userId = createdUser._id?.toString() ?? '';
+    const session = await createKycSession(userId, createdUser.email, createdUser.displayName);
+    await updateUserKyc(userId, {
+      kycStatus: 'PENDING',
+      kycSessionId: session.id,
+      kycUrl: session.session_url
+    });
+    createdUser = {
+      ...createdUser,
+      kycStatus: 'PENDING',
+      kycSessionId: session.id,
+      kycUrl: session.session_url
+    };
+  } catch (error) {
+    console.error('Failed to auto-create KYC session on registration:', error);
+  }
+
   const authToken = createToken({ sub: createdUser._id?.toString() ?? '', role: createdUser.role });
   return { token: authToken.token, expiresIn: authToken.expiresIn, profile: toProfile(createdUser) };
 };
@@ -71,3 +101,26 @@ export const loginUser = async (payload: unknown): Promise<AuthResult> => {
 };
 
 export const listAuthors = async (): Promise<PublicUserProfile[]> => listAuthorProfiles();
+
+export const initiateKycSession = async (userId: string): Promise<PublicUserProfile> => {
+  const user = await findUserById(userId);
+  if (!user) {
+    throw new HttpError(404, 'User not found');
+  }
+
+  const session = await createKycSession(userId, user.email, user.displayName);
+  await updateUserKyc(userId, {
+    kycStatus: 'PENDING',
+    kycSessionId: session.id,
+    kycUrl: session.session_url
+  });
+
+  const updatedUser: UserDocument = {
+    ...user,
+    kycStatus: 'PENDING',
+    kycSessionId: session.id,
+    kycUrl: session.session_url
+  };
+
+  return toProfile(updatedUser);
+};
